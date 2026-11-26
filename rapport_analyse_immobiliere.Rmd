@@ -1,0 +1,2290 @@
+---
+title: "Rapport Dataming Econometrie"
+author: "Mehdi Khamassi, Jean Constantin"
+output:
+  pdf_document:
+    toc: true
+    number_sections: true
+date: "2026-03-06"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE
+)
+```
+
+```{r}
+# Packages nécessaires
+library(readxl) 
+library(caret)
+library(dplyr)
+library(ggplot2)
+library(pls)
+library(glmnet)
+library(knitr)
+```
+
+```{r}
+data <- read.csv("data.csv")
+
+data[c("waterfront","view","condition","city","country")] <- 
+  lapply(data[c("waterfront","view","condition","city","country")], as.factor)
+
+data_clean <- data[data$price > 0, ]
+```
+
+```{r}
+summary(data_clean$price)
+dim(data_clean)
+```
+
+
+# 1. Introduction
+
+Le marché immobilier constitue un secteur central de l’économie, à la
+fois en tant que composante majeure du patrimoine des ménages et en tant
+que moteur de l’investissement et de la croissance économique. La
+détermination du prix d’un bien immobilier résulte d’un ensemble
+complexe de facteurs structurels, qualitatifs et géographiques.
+Comprendre ces déterminants représente un enjeu important tant pour les
+acteurs du marché (acheteurs, vendeurs, investisseurs) que pour les
+décideurs publics. L’objectif de ce projet est d’identifier et de
+quantifier les principaux déterminants du prix de vente des biens
+immobiliers à partir d’un échantillon de 4600 transactions réalisées
+dans l’État de Washington (États-Unis). L’analyse repose sur un jeu de
+données riche décrivant les caractéristiques physiques des logements
+(surface habitable, nombre de chambres, nombre de salles de bain, nombre
+d’étages), leur qualité (état général, année de construction,
+rénovation) ainsi que des variables de localisation (ville, vue,
+présence d’un waterfront). L’approche adoptée s’inscrit dans le cadre
+des modèles hédoniques de prix, selon lesquels la valeur d’un bien
+immobilier peut être décomposée en la somme des valeurs implicites de
+ses caractéristiques. Dans cette perspective, le prix n’est pas analysé
+comme une grandeur isolée, mais comme la résultante d’attributs
+observables qui contribuent chacun à la valorisation du bien. L’analyse
+se déroule en plusieurs étapes. Une première phase descriptive permet
+d’explorer la distribution des variables et d’identifier les relations
+potentielles avec le prix. Cette étape met en évidence une forte
+asymétrie positive de la distribution des prix, justifiant l’utilisation
+d’une transformation logarithmique afin de stabiliser la variance et de
+faciliter l’interprétation économique des coefficients estimés. Une
+seconde phase repose sur l’estimation de modèles de régression linéaire.
+La démarche est progressive : elle débute par une régression simple
+reliant le logarithme du prix à la surface habitable, principal
+déterminant structurel identifié lors de l’analyse descriptive. Des
+variables supplémentaires sont ensuite introduites afin de contrôler les
+effets liés à la qualité du bien et à sa localisation. L’introduction
+d’effets fixes par ville permet de tenir compte de l’hétérogénéité
+spatiale et d’améliorer significativement le pouvoir explicatif du
+modèle. Des tests diagnostiques sont également réalisés afin de vérifier
+la validité des hypothèses classiques du modèle linéaire, notamment
+l’absence de multicolinéarité excessive et l’homoscédasticité des
+erreurs. En présence d’hétéroscédasticité, des erreurs standards
+robustes sont utilisées afin de garantir la fiabilité des inférences
+statistiques. Enfin, afin d’explorer des approches alternatives de
+modélisation et de traiter la corrélation potentielle entre variables
+explicatives, des méthodes de réduction de dimension telles que la
+Régression sur Composantes Principales (PCR) et la Régression par
+Moindres Carrés Partiels (PLS) seront mises en œuvre et comparées au
+modèle linéaire classique. Ce travail vise ainsi à proposer une analyse
+économétrique complète des déterminants du prix immobilier, en combinant
+rigueur statistique, interprétation économique et comparaison de
+différentes méthodes de modélisation.
+
+# 2. Problématique générale
+
+Le marché immobilier repose sur un mécanisme de formation des prix
+complexe, résultant de l’interaction entre caractéristiques physiques du
+bien, qualité intrinsèque et localisation géographique. Toutefois,
+l’importance relative de ces déterminants reste une question empirique
+qui nécessite une validation économétrique. Ainsi, la problématique
+centrale de ce travail peut être formulée comme suit :
+
+**Dans quelle mesure les caractéristiques structurelles, qualitatives et
+géographiques d’un bien immobilier expliquent-elles la formation de son
+prix de vente, et quels sont les déterminants les plus influents ?**
+
+## 2.1. Décomposition analytique de la problématique
+
+Plus précisément, il s’agit de répondre aux questions suivantes :
+
+-   La surface habitable constitue-t-elle le principal déterminant du
+    prix ?
+
+-   Les variables de qualité (salles de bain, condition) exercent-elles
+    un effet significatif indépendant ?
+
+-   La localisation (ville, waterfront, qualité de la vue) génère-t-elle
+    une prime substantielle ?
+
+-   La prise en compte de l’hétérogénéité spatiale améliore-t-elle
+    significativement le pouvoir explicatif du modèle ?
+
+-   Les méthodes de réduction de dimension (PCR, PLS) améliorent-elles
+    la performance prédictive par rapport au modèle OLS classique ?
+
+# 3. Présentation du jeu de données
+
+Pour mener notre étude avec succès et pour mieux expliquer la variable
+endogène qui est le prix de vente des bien (price), nous avons utilisé
+une base de données intitulée « data.csv » issue d’un package de données
+sur Kaggle. Dans ce jeu de données, notre base de données possède 4600
+observations et 18 variables et nous allons procéder à un traitement de
+ces variables afin de mener notre étude d’une manière efficace, sachant
+que la majorité de nos variables sont de nature quantitative. Le jeu de
+données décrit les caractéristiques physiques, qualitatives et
+géographiques des biens immobiliers. Les variables peuvent être
+regroupées en trois catégories principales : (i) caractéristiques
+structurelles du bien, (ii) indicateurs de qualité et d’état, et (iii)
+variables de localisation. Cette classification permet de structurer
+l’analyse économétrique en distinguant les déterminants physiques et
+spatiaux du prix immobilier.
+
+| Variables     |                                                | Nature       |
+|---------------|------------------------------------------------|--------------|
+| date          | Date de la vente du bien                       | charactere   |
+| price         | Prix de vente du bien                          | quantitative |
+| bedrooms      | Nombre de chambres du bien                     | quantitative |
+| bathrooms     | Nomdre de salle de bains du bien               | quantitative |
+| sqft_living   | Espace de vie interieur en pieds carres        | quantitative |
+| sqft_lot      | Superficie totale en pieds carres              | quantitative |
+| floors        | Nombre d'etage du bien                         | quantitative |
+| waterfront    | Indique si le bien beneficie d'une vue sur mer | qualitative  |
+| view          | Qualitéou type de vue depuis le bien           | qualitative  |
+| condition     | Evaluation generale de l'etat du bien          | qualitative  |
+| sqft_above    | Surface habitable au-dessus du sol             | quantitative |
+| sqft_basement | Surface du sous-sol en pieds carres            | quantitative |
+| yr_built      | Annee de construction du bien                  | quantitative |
+| yr_renovated  | Anne de renovation du bien                     | quantitative |
+| street        | Adresse précise du bien                        | charactere   |
+| city          | Indique la ville ou se trouve le bien          | charactere   |
+| statezip      | Code postale                                   | charactere   |
+| country       | Le pays ou se trouve le bien                   | charactere   |
+
+# 4. Méthodologie – Analyse statistique descriptive
+
+## 4.1. Objectifs de l’analyse descriptive**
+
+Avant toute estimation économétrique par les méthodes de régression
+(MCO/OLS, PLS et PCR), on a jugé indispensable de procéder à une analyse
+statistique descriptive de la base de données. Cette étape préliminaire
+vise à mieux comprendre la structure des données, à identifier les
+principales caractéristiques des variables étudiées et à détecter
+d’éventuelles anomalies susceptibles d’affecter la validité des
+estimations économétriques. Ces éléments sont essentiels pour orienter
+le choix des méthodes économétriques et assurer la robustesse des
+résultats.
+
+
+## 4.2. Présentation et structure de la base de données**
+
+Cette étude vise à identifier les déterminants du prix de vente des
+biens immobiliers aux États-Unis à partir d’un échantillon de 4600
+observations et 18 variables. La variable d’intérêt principale est le
+prix de vente (price), mesuré en dollars et de nature quantitative. Les
+variables explicatives comprennent des caractéristiques structurelles du
+bien (surface habitable, nombre de chambres, nombre de salles de bain),
+des caractéristiques de qualité (condition, vue, waterfront), ainsi que
+des informations temporelles et géographiques. Aucune valeur manquante
+n’a été détectée, ce qui garantit une base de données complète pour
+l’analyse statistique.
+
+
+## 4.3. Statistiques descriptives univariées
+
+### 4.3.1. Analyse détaillée de la variable price**
+
+```{r}
+summary(data$price)
+sd(data$price)
+```
+
+L’analyse descriptive du prix de vente révèle une forte dispersion. Le
+prix moyen s’élève à 551 963 dollars, tandis que la médiane est de 460
+943 dollars. La moyenne étant supérieure à la médiane, la distribution
+présente une asymétrie positive, suggérant la présence de biens de luxe.
+
+L’écart-type élevé (563 835) confirme une importante hétérogénéité du
+marché immobilier.
+
+Par ailleurs, la présence d’un prix minimum égal à 0 indique une
+possible anomalie dans les données qui devra être traitée avant
+l’estimation économétrique.
+
+L’analyse graphique du prix de vente met en évidence une distribution
+fortement asymétrique à droite. La majorité des transactions se
+concentre dans des niveaux de prix relativement modérés, tandis qu’un
+nombre restreint de propriétés de luxe génère des valeurs extrêmes.
+
+Le boxplot confirme la présence de nombreux outliers supérieurs,
+traduisant l’hétérogénéité du marché immobilier. Ces observations
+extrêmes influencent significativement la moyenne et justifient une
+transformation logarithmique du prix avant l’estimation économétrique.
+Mais dans ce type de données immobilières on ne supprime pas
+automatiquement les outliers (ce sont souvent de vraies maisons de
+luxe). On va donc appliqué la transformation logarithmique.
+
+```{r}
+sum(data$price == 0) # il y a 49
+# donnees sans les valeurs nulles dans price
+data_clean <- data[data$price > 0, ]
+```
+
+```{r}
+# visualisation
+library(ggplot2)
+
+ggplot(data, aes(x = price)) +
+  geom_histogram(bins = 50) +
+  theme_minimal()
+
+ggplot(data, aes(y = price)) +
+  geom_boxplot() +
+  theme_minimal()
+```
+
+Afin de corriger l’asymétrie positive observée dans la distribution du
+prix, une transformation logarithmique a été appliquée. L’histogramme du
+log(prix) montre une distribution plus symétrique et moins affectée par
+les valeurs extrêmes. Cette transformation réduit l’influence des biens
+de luxe et permet une modélisation économétrique plus appropriée. C’est
+important économétriquement car avec log(price): les coefficients
+deviennent interprétables en variation en pourcentage, La variance
+devient plus stable (réduction de l’hétéroscédasticité), le modèle
+linéaire devient plus pertinent.
+
+```{r}
+# on prend le log des prix
+data_clean$log_price <- log(data_clean$price)
+
+ggplot(data_clean, aes(x = log_price)) +
+  geom_histogram(bins = 50) +
+  theme_minimal()
+```
+
+### 4.3.2. Analyse de la variable explication sqft_living (surface habitable)**
+
+La surface habitable moyenne est de 2139 sqft, avec une médiane de 1980
+sqft. La distribution présente une légère asymétrie à droite en raison
+de la présence de grandes propriétés. L’analyse graphique montre une
+relation croissante et quasi linéaire entre la surface habitable et le
+logarithme du prix. Cela suggère que la surface constitue un déterminant
+majeur du prix immobilier, conformément à la théorie économique
+\[
+\frac{\partial \log(\text{price})}{\partial \text{sqft\_living}} > 0
+\]
+ qui signifie donc qu’une augmentation
+de la surface habitable entraîne une augmentation en pourcentage du
+prix.
+
+La corrélation entre la surface habitable et le logarithme du prix est
+de 0.67, indiquant une relation positive et forte. Cette valeur suggère
+que la surface constitue l’un des déterminants majeurs du prix
+immobilier. L’analyse graphique confirme une relation croissante quasi
+linéaire, ce qui justifie son inclusion prioritaire dans le modèle
+économétrique.
+
+```{r}
+summary(data$sqft_living)
+sd(data$sqft_living)
+ 
+ggplot(data, aes(x = sqft_living)) +
+   geom_histogram(bins = 50) +
+   theme_minimal()
+# relation entre log_price et sqft-living
+ggplot(data, aes(x = sqft_living, y = log(price))) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(method = "lm") +
+  theme_minimal()
+# calcul de correlation
+cor(data_clean$sqft_living, data_clean$log_price)
+```
+
+### 4.3.3. Analyse de la variable bedrooms
+
+Le nombre moyen de chambres est de 3.4 donc la majorité des biens
+disposant de trois à quatre chambres. La corrélation avec le logarithme
+du prix est positive mais modérée (0.36)
+
+L’analyse graphique montre une tendance croissante, mais les
+distributions se chevauchent largement. Ces résultats suggèrent que le
+nombre de chambres influence le prix, mais dans une moindre mesure
+comparativement à la surface habitable.
+
+```{r}
+summary(data_clean$bedrooms)
+sd(data_clean$bedrooms)
+
+cor(data_clean$bedrooms, data_clean$log_price)
+
+# graphique
+ggplot(data_clean, aes(x = bedrooms, y = log_price)) +
+  geom_boxplot() +
+  theme_minimal()
+
+```
+
+
+### 4.3.4. Analyse de la variable bathrooms
+
+Le graphique représentant la relation entre le nombre de salles de bain
+et le logarithme du prix met en évidence une relation positive et quasi
+linéaire. La droite de régression confirme que l’augmentation du nombre
+de salles de bain est associée à une hausse significative du prix. La
+corrélation estimée (0.55) indique une relation relativement forte, bien
+supérieure à celle observée pour le nombre de chambres. Cette différence
+suggère que les équipements sanitaires constituent un facteur de
+valorisation plus important que le simple nombre de pièces, probablement
+en raison de leur impact direct sur le confort et la qualité perçue du
+bien.
+
+```{r}
+summary(data_clean$bathrooms)
+sd(data_clean$bathrooms)
+cor(data_clean$bathrooms, data_clean$log_price)
+#graphique
+ggplot(data_clean, aes(x = bathrooms, y = log_price)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(method = "lm") +
+  theme_minimal()
+```
+
+### 4.3.5. Analyse de la qualitative waterfront
+
+On remarque que Seulement 30 maisons ont une vue sur l’eau. C’est une
+caractéristique très rare, donc potentiellement très valorisée. a
+différence moyenne du logarithme du prix entre les biens situés en bord
+de mer et les autres est de 0.95. Cette différence correspond à une
+prime de prix d’environ 159 %.
+
+Ce résultat met en évidence l’importance majeure de la localisation dans
+la détermination du prix immobilier. Toutefois, cette estimation brute
+ne tient pas compte des autres caractéristiques du bien, telles que la
+surface ou le nombre de salles de bain.
+
+```{r}
+table(data_clean$waterfront)
+
+ggplot(data_clean, aes(x = waterfront, y = log_price)) +
+  geom_boxplot() +
+  theme_minimal()
+```
+
+```{r}
+#On peut estimer l’écart moyen en log :
+tapply(data_clean$log_price, data_clean$waterfront, mean)
+# augmentation approximative en % du prix
+
+diff_means <- diff(tapply(data_clean$log_price, data_clean$waterfront,mean)) 
+exp(diff_means) - 1
+
+```
+
+```{r}
+library(corrplot)
+```
+
+## 4.4 Analyse des corrélations entre les variables
+
+Enfin, une matrice de corrélation a été calculée afin d’examiner les
+relations linéaires entre les variables explicatives. Cette dernière met
+en évidence que la surface habitable constitue le principal déterminant
+du prix immobilier, avec une corrélation de 0.67 avec le logarithme du
+prix. Le nombre de salles de bain présente également une corrélation
+importante (0.55). Une corrélation très élevée (0.88) est observée entre
+la surface habitable et la surface au-dessus du sol, suggérant un risque
+de multicolinéarité si ces variables sont incluses simultanément dans un
+modèle économétrique. Cette analyse a permis d’identifier la présence de
+corrélations élevées, susceptibles d’engendrer des problèmes de
+multicolinéarité dans les modèles estimés par la méthode OLS.
+
+La mise en évidence de telles corrélations justifie le recours à des
+méthodes alternatives telles que la régression sur composantes
+principales (PCR) et la régression par moindres carrés partiels (PLS),
+mieux adaptées aux situations où les variables explicatives sont
+fortement corrélées.
+
+```{r}
+data_corr_num <- data_clean[, c(
+  "log_price",
+  "sqft_living",
+  "bedrooms",
+  "bathrooms",
+  "sqft_lot",
+  "floors",
+  "sqft_above",
+  "sqft_basement",
+  "yr_built",
+  "yr_renovated"
+)]
+
+cor_matrix <- cor(data_corr_num, use = "complete.obs")
+round(cor_matrix, 2)
+```
+
+**visualisation**
+
+```{r}
+corrplot(cor_matrix, method = "color", type = "upper", tl.cex = 0.7)
+```
+
+## 4.5. Analyse économétrique
+
+En préalable à notre analyse de regression nous supposons les hypothèses
+suivantes :
+
+- Linéarité 
+- \[
+E(\varepsilon \mid X) = 0
+\]
+- Homoscédacticité
+- Pas de multcolinéarité parfaite
+
+# 5. Régression par moindres carrés ordinaires (OLS)
+
+Afin d’identifier les déterminants du prix immobilier, une modélisation
+économétrique est mise en œuvre. La variable dépendante retenue est le
+logarithme du prix 
+\[
+\log(\text{price}) = f(X)
+\], 
+ce qui permet de corriger
+l’asymétrie observée et d’interpréter les coefficients en termes de
+variations relatives.
+
+L’estimation débute par une régression simple 
+\[
+\log(\text{price}) = \beta_0 + \beta_1 \, \text{sqft\_living}
+\]
+reliant le logarithme du prix à la surface habitable
+(sqft_living), principale variable explicative identifiée lors de
+l’analyse descriptive. Cette approche progressive permet d’évaluer
+l’effet brut de la surface avant d’introduire d’autres variables de
+contrôle et d’examiner l’évolution des coefficients estimés.
+
+## 5.1. Regression simple avec la variable (sqft_living)**
+
+La régression simple montre que la surface habitable exerce un effet
+positif et hautement significatif sur le logarithme du prix. Le
+coefficient estimé (0.000381) indique qu’une augmentation de 1 pieds
+carrés (sqft) est associée à une hausse d’environ 0.038 % du prix toute
+chose égal par ailleurs. Ce qui est statistiquement significatif
+\[
+p\text{-value} = 2 \times 10^{-16}
+\]
+
+Le modèle explique à lui seul 45 % de la variation observée des prix 
+\[
+R^2 = 0.45
+\], 
+confirmant que la surface constitue le déterminant structurel
+principal de la valeur immobilière.
+
+```{r}
+
+model1 <- lm(log_price ~ sqft_living, data = data_clean)
+summary(model1)
+```
+
+## 5.2. Modele 2**
+
+Evolution du pouvoir explicative du modèle : R² modèle 1 : 0.4507, R²
+modèle 2 : 0.4591 Le modèle explique maintenant 45.9 % de la variance,
+l’amélioration est faible (+0.8 points) et cela signifie que la surface
+expliquait déjà l’essentiel. Une salle de bain, bathrooms (0.0796)
+supplémentaire augmente le prix d’environ 8 % 
+\[
+e^{0.0796} - 1 \approx 8.3\%
+\] toute chose égal par ailleurs. Effet économiquement important !
+
+Le nombre de chambres (-0.0519) présente un coefficient négatif et
+significatif. Ce résultat suggère qu’à surface constante, une
+augmentation du nombre de chambres peut refléter une subdivision de
+l’espace, réduisant la taille moyenne des pièces et donc la valeur
+perçue du bien.
+
+```{r}
+model2 <- lm(log_price ~ sqft_living + bathrooms + bedrooms, data = data_clean) 
+summary(model2)
+```
+
+## 5.3. Modele 3**
+
+On remarque une grande amélioration du pouvoir explicatif du modèle avec
+R² modèle 2 : 0.4591 et R² modèle 3 : 0.510 Le modèle explique
+maintenant 51 % de la variance du prix.
+
+L’ajout des variables de localisation et de structure améliore
+significativement l’explication.
+
+La surface habitable (0.0003424) demeure le principal déterminant
+structurel. Le nombre de salles de bain (0.1328) et le nombre d’étages
+(0.139) exercent également un effet positif significatif.
+
+La prime associée à une localisation en bord de mer (0.363) s’élève à
+environ 44 % ($(\exp(0.363)-1) \approx 43.7\%$) après contrôle des autres
+caractéristiques, confirmant l’importance de la localisation.
+
+Le coefficient négatif associé au nombre de chambres (-0.058) est
+negatif et est significatif, suggère donc qu’à surface constante, une
+subdivision accrue de l’espace peut réduire la valeur perçue du bien.
+
+Pour la variable relative à l’année de construction yr_built
+(-0.004555), peut-on dire que chaque année supplémentaire (maison plus
+récente) diminue le log(price) ?
+
+Cela paraît contre-intuitif mais yr_built augmente avec l’année (ex :
+2000 \> 1950). Donc le coefficient négatif signifie que plus l’année est
+élevée plus le prix est légèrement faible toute chose égale par ailleur.
+
+Cela peut s’expliquer si : Les maisons anciennes sont situées dans des
+quartiers centraux, si Les maisons récentes sont en périphérie, C’est
+donc un effet de localisation indirect.
+
+```{r}
+model3 <- lm(log_price ~ sqft_living + bathrooms + bedrooms +
+waterfront + floors + yr_built, data = data_clean) 
+summary(model3)
+```
+
+## 5.4. Modele 4 plus enrichi**
+
+NB: les variables view et condition ont chacun 4 modalites donc on a 4
+parametres en plus.
+
+Ce modèle économétrique explique environ 53 % de la variation des prix
+immobiliers. La surface habitable demeure le principal déterminant
+structurel du prix. Les caractéristiques de qualité, telles que le
+nombre de salles de bain et la condition générale du bien, exercent
+également un effet significatif.
+
+La localisation joue un rôle important : la présence d’une vue sur l’eau
+accroît le prix d’environ 26 % ($(\exp(0.235)-1) \approx 26.5\%$), tandis que la
+qualité de la vue exerce également un impact positif significatif.
+
+```{r}
+model4 <- lm(log_price ~ sqft_living + bathrooms + bedrooms +
+waterfront + floors + yr_built + view + condition, data = data_clean)
+
+summary(model4)
+```
+
+## 5.5. Modele finale avec l'ajout de la variable CITY**
+
+Avec l’ajout de la variable city on a remarqué un nette augmentation du
+R². Avant (sans city) : 0.53, maintenant : 0.71. Donc la localisation
+explique à elle seule une part énorme du prix. C’est totalement cohérent
+avec la théorie immobilière. Le passage de 53 % à 71 % signifie que les
+différences structurelles entre villes représentent une composante
+majeure de la formation des prix. Autrement dit, le marché n’est pas
+homogène et chaque ville possède une prime structurelle.
+
+On a également remarqué une baisse du coefficient de la variable
+sqft_living qui passe de 0.000327 à 0.000281. Donc l’effet diminue. Une
+partie de l’effet surface captait en réalité la localisation.
+
+```{r}
+model5 <- lm(log_price ~ sqft_living + bathrooms + bedrooms +
+               waterfront + floors + yr_built + view + condition +
+               factor(city),
+             data = data_clean)
+summary(model5)
+```
+
+## 5.6. Test VIF de multicolinearité**
+
+```{r}
+library(car)
+```
+
+On regarde la colonne $GVIF^{\frac{1}{2Df}}$, Toutes les valeurs sont proches
+de 1–1.8.
+
+Les tests de multi colinéarité (VIF) ne révèlent aucun problème
+structurel majeur, confirmant la robustesse des estimations. Def : GVIF
+= Generalized Variance Inflation Factor: généralise le VIF aux variables
+à plusieurs degrés de liberté.
+
+On regarde $GVIF^{1/(2Df)}$, parce que le GVIF brut augmente
+mécaniquement avec le nombre de modalités et la transformation
+$^{\frac{1}{2Df}}$le rend comparable à un VIF classique.
+
+```{r}
+vif(model5)
+```
+
+## 5.7. Heteroscedasticite**
+
+On remarque la $p\text{-value} < 0.05$ donc on rejette $H_0 \rightarrow \text{hétéroscédasticité}$
+présente. Ce qui justifie l’utilisation d’erreurs standards robustes
+pour garantir la validité des inférences statistiques.
+
+```{r}
+library(lmtest)
+```
+
+```{r}
+bptest(model5) # il y a presence d'heteroscedasticite
+```
+
+**On corrige**
+
+```{r}
+library(sandwich) 
+library(lmtest)
+```
+
+```{r}
+coeftest(model5, vcov = vcovHC(model5, type = "HC1"))
+```
+
+# 6. Séparation train/test et retraitement (pipeline)
+
+## 6.1 Objectif de la methode
+
+Dans une démarche de modélisation prédictive, l’enjeu n’est pas uniquement d’ajuster correctement les données observées, mais surtout de bien prédire des biens immobiliers non observés. Un modèle peut afficher une bonne qualité d’ajustement sur l’échantillon d’apprentissage tout en échouant hors-échantillon (sur-ajustement).
+Pour mesurer cette capacité de généralisation, nous mettons en place une séparation train/test : le modèle est calibré sur le train et évalué sur le test, qui joue le rôle d’un “nouvel échantillon”.
+
+## 6.2 Construction du split (80/20)
+
+Dans cette partie, nous mettons en place une logique de pipeline reproductible. L'idée est de séparer les données en un échantillon d'apprentissage et un échantillon de test, puis d'appliquer exactement le même traitement aux variables explicatives avant l'estimation des modèles. Cette démarche permet d'éviter les fuites d'information entre train et test et garantit une comparaison cohérente entre les différentes méthodes.
+Le script initial réalise une partition 80/20, une création de la matrice de design via model.matrix(), puis une standardisation sur le jeu d'entraînement uniquement, avant application des mêmes paramètres au jeu de test. C'est une très bonne pratique pour comparer PCR, PLS, Ridge et Lasso.
+
+```{r}
+data_clean$log_price <- log(data_clean$price)
+
+# 1) Séparation train / test
+set.seed(123)
+train_index <- createDataPartition(data_clean$log_price, p = 0.80, list = FALSE)
+
+train_data <- data_clean[train_index, ]
+test_data  <- data_clean[-train_index, ]
+
+train_data$country <- NULL
+test_data$country  <- NULL
+
+cat("Train n =", nrow(train_data), "\n")
+cat("Test n  =", nrow(test_data), "\n")
+
+summary(train_data$log_price)
+summary(test_data$log_price)
+sd(train_data$log_price)
+sd(test_data$log_price)
+
+```
+
+## 6.3. Variable cible : log-prix
+
+La variable à expliquer est le prix immobilier, que nous transformons en logarithme :
+
+\[
+Y = \log(\text{price})
+\]
+
+Cette transformation est standard en immobilier pour trois raisons :
+
+- le prix est fortement asymétrique (queue à droite) ;
+- le logarithme stabilise la variance et limite l’influence des valeurs extrêmes ;
+- l’interprétation devient multiplicative : un coefficient s’interprète approximativement comme une variation en %.
+
+```{r}
+# 2) Formule de modélisation
+form <- log_price ~ sqft_living + bedrooms + bathrooms + sqft_lot + floors +
+  waterfront + view + condition + sqft_above + sqft_basement + yr_built + yr_renovated +
+  city
+```
+
+
+## 6.4. Encodage des variables qualitatives (dummies)
+
+Le modèle intègre plusieurs variables catégorielles (city, view, condition, waterfront). Pour les exploiter en régression, nous transformons ces facteurs en variables indicatrices via `model.matrix()`.Cela permet d’intégrer la localisation (ville) et certains attributs qualitatifs sans imposer un ordre artificiel.
+Point important : la variable country est supprimée car elle ne contient qu’une seule modalité dans les données (pas d’information).
+
+```{r}
+# 3) Matrice de design
+X_train <- model.matrix(form, data = train_data)[, -1, drop = FALSE]
+y_train <- train_data$log_price
+
+X_test  <- model.matrix(form, data = test_data)[, -1, drop = FALSE]
+y_test  <- test_data$log_price
+```
+
+## 6.5. Standardisation : condition nécessaire pour PCR/PLS et régularisation
+
+Les méthodes PCR, PLS, Ridge et Lasso reposent sur des calculs sensibles à l’échelle (composantes, pénalisation). Il est donc indispensable de standardiser les variables explicatives (centrage-réduction).Méthodologiquement, cette standardisation doit être estimée uniquement sur le train puis appliquée au test avec les mêmes paramètres, afin d’éviter toute fuite d’information (“data leakage”).
+
+```{r}
+# 4) Standardisation estimée sur le train seulement
+pp <- preProcess(X_train, method = c("center", "scale"))
+```
+
+## 6.6. Vérification de la standardisation et distribution de la cible
+
+Après avoir estimé les paramètres de centrage et de réduction sur l’échantillon d’apprentissage, nous appliquons cette transformation aux matrices explicatives du train et du test. Cette étape garantit que les deux jeux de données sont exprimés dans la même échelle tout en évitant toute fuite d’information provenant du jeu de test.
+La transformation correspond à :
+
+\[
+X_{\text{scaled}} = \frac{X - \bar{X}_{\text{train}}}{\mathrm{sd}_{\text{train}}}
+\]
+
+où la moyenne et l’écart-type sont calculés uniquement sur l’échantillon d’apprentissage.
+```{r}
+X_train_sc <- predict(pp, X_train)
+X_test_sc  <- predict(pp, X_test)
+```
+Nous vérifions ensuite que les variables standardisées présentent des propriétés cohérentes. En particulier, les variables du jeu d’apprentissage doivent être centrées autour de zéro et avoir une variance proche de 1.
+
+
+```{r}
+summary(as.vector(X_train_sc[,1]))
+summary(as.vector(X_test_sc[,1]))
+```
+
+Dans le cas du jeu d’apprentissage, la moyenne doit être proche de zéro puisque le centrage est estimé sur ces données. Pour le jeu de test, les statistiques descriptives peuvent légèrement différer, car les paramètres de standardisation proviennent du train. Cela est normal et reflète la logique de validation hors échantillon.
+Cette étape confirme que la standardisation est correctement appliquée et que les matrices de variables explicatives sont prêtes pour l’estimation des modèles utilisant des méthodes sensibles à l’échelle des variables, comme PCR, PLS, Ridge et Lasso.
+
+```{r}
+ggplot(train_data, aes(log_price)) +
+  geom_histogram(bins=40, fill="steelblue", color="white") +
+  labs(title="Distribution de log_price (train)")
+
+ggplot(test_data, aes(log_price)) +
+  geom_histogram(bins=40, fill="darkorange", color="white") +
+  labs(title="Distribution de log_price (test)")
+```
+
+Les distributions de `log_price` dans les échantillons d’apprentissage et de test apparaissent similaires. Cela confirme que la séparation train/test ne modifie pas substantiellement la structure de la variable cible, ce qui est souhaitable pour l’évaluation hors échantillon des modèles.
+
+## 6.7. Résumé : pourquoi ce pipeline est central
+À l’issue de ces étapes, nous disposons :
+
+- d’un jeu d’apprentissage pour estimer les modèles ;
+- d’un jeu de test indépendant pour comparer les méthodes ;
+- d’une matrice X riche (variables numériques + dummies) ;
+- de variables explicatives standardisées, condition nécessaire pour PCR/PLS/glmnet.
+
+Ce cadre garantit que la comparaison des performances repose sur un protocole rigoureux et reproductible.
+
+
+# 7. Pourquoi introduire PCR / PLS / Ridge / Lasso
+
+## 7.1 Limites attendues du MCO dans notre contexte
+
+Même si la régression par moindres carrés ordinaires (MCO) constitue une référence naturelle en économétrie, notre base de données présente plusieurs difficultés classiques dans l’analyse des prix immobiliers.
+
+**Multicolinéarité structurelle**
+
+Les variables de surface et de structure sont mécaniquement corrélées (par exemple sqft_living, sqft_above, sqft_basement, bedrooms, bathrooms). Cette corrélation peut rendre les coefficients MCO instables et sensibles aux fluctuations d’échantillonnage.
+Pour illustrer cette relation, nous examinons la matrice de corrélation de certaines variables clés.
+
+
+```{r}
+cor_vars <- train_data %>%
+  select(sqft_living, sqft_above, sqft_basement, bedrooms, bathrooms)
+
+cor(cor_vars)
+```
+
+Des corrélations élevées entre ces variables indiquent que certaines dimensions du logement capturent une information proche, ce qui peut compliquer l’identification séparée de leurs effets dans un modèle MCO.
+
+**Dimension élevée liée aux variables indicatrices**
+
+L’intégration de la variable city implique la création de nombreuses variables indicatrices (dummies) dans la matrice de régression. Cette richesse d’information peut améliorer la capacité prédictive du modèle, mais elle augmente également la dimension du problème et donc le risque de sur-ajustement.
+Nous pouvons observer la dimension de la matrice de design construite précédemment :
+
+```{r}
+dim(X_train)
+dim(X_test)
+```
+
+Le nombre de colonnes de X_train correspond au nombre total de variables explicatives après encodage des facteurs. Une partie importante de ces colonnes provient des variables indicatrices associées à city.
+Nous pouvons également examiner combien de dummies ont été créées :
+
+```{r}
+sum(grepl("city", colnames(X_train)))
+```
+
+Cette dimension élevée renforce l’intérêt de méthodes capables de réduire la dimension effective du problème ou de régulariser les coefficients.
+
+**Hétéroscédasticité**
+Dans les données immobilières, il est fréquent que la variance des erreurs augmente avec le niveau de prix : les biens très chers présentent souvent une dispersion plus importante que les biens modestes.
+Un premier diagnostic peut être obtenu à partir d’un modèle MCO simple :
+
+```{r}
+ols_test <- lm(log_price ~ ., data = train_data)
+plot(ols_test$fitted.values, resid(ols_test))
+```
+
+Une dispersion des résidus qui augmente avec les valeurs ajustées suggère la présence d’une hétéroscédasticité. Celle-ci n’empêche pas la prédiction, mais elle fragilise l’inférence statistique si elle n’est pas corrigée.
+Dans ce contexte, l’objectif n’est donc pas uniquement d’expliquer les prix, mais aussi de stabiliser la prédiction et améliorer la généralisation hors échantillon.
+
+
+## 7.2. Idée directrice : contrôler le compromis biais–variance
+Les méthodes introduites dans la suite du rapport reposent toutes sur une idée commune : réduire la variance des estimations, même si cela introduit un léger biais.
+En présence de nombreuses variables corrélées, les estimateurs MCO peuvent présenter une variance élevée, ce qui dégrade la qualité de prédiction hors échantillon. Les méthodes de réduction de dimension ou de régularisation permettent de stabiliser les estimations et d’améliorer le compromis biais–variance.
+L’objectif empirique est donc d’obtenir un RMSE plus faible sur le jeu de test, ce qui indique une meilleure capacité de généralisation.
+
+## 7.3. Utilité spécifique de chaque méthode
+Les différentes méthodes étudiées reposent sur des principes distincts mais complémentaires.
+
+**PCR (Principal Component Regression)**
+La PCR remplace les variables explicatives initiales par des composantes principales orthogonales. Cela élimine la multicolinéarité entre variables explicatives. Cependant, ces composantes sont construites pour expliquer la variance de $X$, et non nécessairement celle de la variable cible $Y$
+
+**PLS (Partial Least Squares)**
+La PLS construit également des composantes latentes, mais celles-ci sont choisies pour maximiser la covariance entre $X$ et $Y$. Cette approche est donc plus directement orientée vers la prédiction de la variable cible.
+
+**Ridge (pénalisation $L_2$)**
+
+\[
+\hat{\beta}_{\text{ridge}} =
+\arg\min_{\beta}
+\left[
+\sum_{i=1}^{n}(y_i - X_i\beta)^2
++
+\lambda \sum_{j=1}^{p}\beta_j^2
+\right]
+\]
+
+La régression Ridge conserve toutes les variables mais réduit l’amplitude des coefficients, ce qui stabilise l’estimation en présence de multicolinéarité.
+
+**Lasso (pénalisation $L_1$)**
+
+\[
+\hat{\beta}_{\text{lasso}} =
+\arg\min_{\beta}
+\left[
+\sum_{i=1}^{n}(y_i - X_i\beta)^2
++
+\lambda \sum_{j=1}^{p}|\beta_j|
+\right]
+\]
+
+Le Lasso possède une propriété supplémentaire : il peut mettre certains coefficients exactement à zéro, réalisant ainsi une forme automatique de sélection de variables.
+
+## 7.4. Protocole de comparaison des modèles
+
+Afin de comparer équitablement les différentes méthodes, nous adoptons un protocole d’évaluation en deux étapes.
+Premièrement, nous utilisons une validation croisée répétée sur l’échantillon d’apprentissage pour sélectionner les hyperparamètres des modèles (nombre de composantes pour PCR et PLS, paramètre de pénalisation $$\lambda$$ pour Ridge et Lasso).
+
+```{r}
+ctrl <- trainControl(
+  method = "repeatedcv",
+  number = 10,
+  repeats = 3
+)
+
+ctrl
+```
+
+Deuxièmement, une fois les hyperparamètres sélectionnés, la performance finale est évaluée sur le jeu de test, à l’aide de la RMSE (Root Mean Squared Error).
+Ce protocole garantit que :
+les hyperparamètres ne sont pas optimisés sur le jeu de test ;
+les performances des différents modèles sont comparables ;
+les résultats reflètent réellement la capacité de généralisation hors échantillon.
+
+# 8. Régression sur Composantes Principales (PCR)
+
+## 8.1. Principe théorique de la PCR
+
+La Principal Component Regression (PCR) combine deux étapes.
+
+**Étape 1 — Analyse en composantes principales (ACP)**
+
+On transforme les variables explicatives $X$ en un ensemble de composantes principales :
+\[
+Z_j = a_{j1}X_1 + a_{j2}X_2 + \dots + a_{jp}X_p
+\]
+
+Ces composantes ont trois propriétés :
+
+- elles sont combinaisons linéaires des variables initiales ;
+- elles sont orthogonales entre elles ;
+- elles sont ordonnées selon la variance expliquée dans $X$
+
+**Étape 2 — Régression sur les composantes.**
+
+On estime ensuite un modèle de régression :
+\[
+y = \alpha + \sum_{j=1}^{m} \beta_j Z_j + \varepsilon
+\]
+
+où $m$ est un nombre de composantes inférieur au nombre de variables initiales.
+L’intuition est de conserver l’information principale contenue dans  $X$ tout en éliminant la multicolinéarité.
+La limite principale est que les composantes sont choisies pour expliquer la variance de $X$, et non pour maximiser la relation avec $y$.
+
+## 8.2. Implémentation de la PCR
+
+### 8.2.1. Prétraitement : standardisation
+
+Avant d’appliquer la PCR, il est indispensable de standardiser les variables explicatives.
+Sans standardisation, les variables ayant la plus grande variance domineraient artificiellement les composantes principales.
+Dans notre pipeline, la standardisation est estimée sur le train puis appliquée au test :
+
+```{r}
+X_train_sc <- predict(pp, X_train)
+X_test_sc  <- predict(pp, X_test)
+```
+
+### 8.2.2. Sélection du nombre de composantes
+
+Le principal hyperparamètre de la PCR est le nombre de composantes $m$.
+
+Nous le sélectionnons par validation croisée répétée (10-fold, 3 répétitions).
+
+```{r}
+set.seed(123)
+
+pcr_fit <- train(
+  x = X_train_sc,
+  y = y_train,
+  method = "pcr",
+  trControl = ctrl,
+  tuneLength = 25
+)
+
+pcr_fit
+```
+
+Le modèle estime plusieurs valeurs possibles de $m$ et choisit celle qui minimise le RMSE de validation croisée.
+Nous pouvons visualiser l’évolution de l’erreur :
+
+```{r}
+plot(pcr_fit)
+```
+
+La courbe représente l’évolution du RMSE de validation croisée en fonction du nombre de composantes. On observe généralement une forte amélioration pour les premières composantes, puis des gains marginaux pour les suivantes.
+
+## 8.3. Résultats de la validation croisée
+
+Le nombre de composantes retenu est :
+
+```{r}
+pcr_fit$bestTune
+```
+
+**Interprétation :**
+Si le nombre optimal de composantes est relativement élevé, cela indique que l’information prédictive est répartie sur plusieurs dimensions plutôt que concentrée dans une ou deux directions principales.
+Autrement dit, les variables immobilières contiennent chacune une part d’information utile.
+
+
+```{r}
+pcr_fit$results
+```
+
+Le tableau ci-dessus présente le RMSE obtenu pour différents nombres de composantes. Le modèle retenu correspond à celui qui minimise le RMSE de validation croisée.
+
+## 8.4. Weights, loadings et scores des composantes PCR
+
+Afin de mieux comprendre la structure des composantes principales construites par la PCR, il est utile d’examiner trois objets complémentaires : les **weights**, les **loadings** et les **scores**.
+
+## 8.4.1. Les weights
+
+Les **weights** correspondent aux coefficients utilisés pour construire chaque composante principale à partir des variables explicatives standardisées. Autrement dit, ils interviennent dans la définition des composantes :
+\[
+Z_j = w_{j1}X_1 + w_{j2}X_2 + \cdots + w_{jp}X_p
+\]
+Ils indiquent donc comment les variables initiales sont combinées pour former les axes latents.
+
+```{r}
+# Weights des composantes principales
+pcr_weights <- pcr_fit$finalModel$loading.weights
+
+pcr_weights
+```
+
+Pour identifier les variables qui contribuent le plus à la première composante, on peut classer les weights par valeur absolue :
+
+```{r}
+pcr_weights <- pcr_fit$finalModel$loading.weights
+
+if (is.null(pcr_weights)) {
+  cat("Les weights PCR ne sont pas directement disponibles dans finalModel.")
+} else {
+  pcr_weights_mat <- as.matrix(pcr_weights)
+
+  pcr_weights_df <- data.frame(
+    Variable = rownames(pcr_weights_mat),
+    Weight_Comp1 = pcr_weights_mat[,1]
+  )
+
+  pcr_weights_df <- pcr_weights_df[order(abs(pcr_weights_df$Weight_Comp1), decreasing = TRUE), ]
+
+  head(pcr_weights_df, 15)
+}
+```
+
+## 8.4.2. Les loadings
+
+Les **loadings** mesurent l’association entre les variables initiales et les composantes principales. Ils sont surtout utiles pour interpréter le sens des axes et identifier les variables qui structurent le plus fortement chaque dimension.
+
+
+```{r}
+# Loadings des composantes principales
+pcr_loadings <- loadings(pcr_fit$finalModel)
+
+pcr_loadings
+```
+
+Pour afficher les variables qui contribuent le plus à la première composante :
+
+```{r}
+pcr_loadings_mat <- as.matrix(pcr_loadings)
+
+pcr_loadings_df <- data.frame(
+  Variable = rownames(pcr_loadings_mat),
+  Loading_Comp1 = pcr_loadings_mat[,1]
+)
+
+pcr_loadings_df <- pcr_loadings_df[order(abs(pcr_loadings_df$Loading_Comp1), decreasing = TRUE), ]
+
+head(pcr_loadings_df, 15)
+```
+
+
+**Interprétation des weights et loadings**
+
+Les variables ayant les weights ou loadings les plus élevés en valeur absolue sont celles qui contribuent le plus à la formation des composantes. Leur signe indique le sens de leur association avec l’axe considéré, même si, en ACP, l’orientation exacte d’un axe reste arbitraire.
+
+Par exemple, comme sqft_living et bathrooms présentent des coefficients élevés et de même signe sur la première composante, cela signifie qu’un score élevé sur cette composante est associé à des logements plus grands et plus confortables. À l’inverse, des variables de signe opposé contribuent à définir le profil opposé sur cet axe.
+
+L’intérêt principal de cette lecture n’est pas de commenter chaque coefficient individuellement, mais d’identifier les grandes dimensions latentes qui structurent les données.
+
+## 8.4.3. Les Scores
+
+Les **scores**, quant à eux, représentent les coordonnées des observations projetées dans l’espace des composantes principales. Ils permettent d’observer comment les biens immobiliers se répartissent dans l’espace latent construit par la réduction de dimension.
+
+L’analyse des loadings permet d’identifier les variables qui structurent les principales dimensions du marché immobilier, tandis que les scores donnent une représentation synthétique de la position relative des observations dans cet espace réduit.
+
+**Scores PCR**
+
+```{r}
+# Scores des observations dans l'espace des composantes
+pcr_scores <- scores(pcr_fit$finalModel)
+
+head(pcr_scores)
+```
+
+Projection graphique: 
+
+```{r}
+pcr_scores_df <- data.frame(
+  Comp1 = pcr_scores[,1],
+  Comp2 = pcr_scores[,2]
+)
+
+ggplot(pcr_scores_df, aes(x = Comp1, y = Comp2)) +
+  geom_point(alpha = 0.5) +
+  theme_minimal() +
+  labs(
+    title = "Projection des observations sur les deux premières composantes PCR",
+    x = "Composante 1",
+    y = "Composante 2"
+  )
+```
+
+Les scores représentent la position des observations dans l’espace des composantes principales. Les biens situés à droite du graphique présentent des caractéristiques associées à des valeurs élevées sur la première composante, tandis que ceux situés à gauche présentent le profil inverse.
+Si la première composante résume la taille et le confort du logement (comme cela semble se remarquer sur notre étude), alors les observations ayant un score élevé sur cet axe correspondent plutôt à des biens spacieux et bien équipés, tandis que les scores faibles renvoient davantage à des logements plus modestes.
+
+De même, la position verticale sur la deuxième composante permet de distinguer des biens qui se différencient selon une autre dimension structurelle ou qualitative du marché immobilier.
+
+La dispersion des points montre que les logements ne se répartissent pas de manière homogène : certaines zones du plan factoriel concentrent des profils similaires, tandis que des observations plus éloignées peuvent correspondre à des biens atypiques.
+
+
+### 8.4.4. Projection des variables sur les deux premières composantes
+
+```{r}
+pcr_loadings_mat <- as.matrix(loadings(pcr_fit$finalModel))
+
+cor_circle <- data.frame(
+  Variable = rownames(pcr_loadings_mat),
+  Comp1 = pcr_loadings_mat[,1],
+  Comp2 = pcr_loadings_mat[,2]
+)
+
+library(ggplot2)
+
+ggplot(cor_circle, aes(x = Comp1, y = Comp2, label = Variable)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey70") +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey70") +
+  annotate("path",
+           x = cos(seq(0, 2*pi, length.out = 200)),
+           y = sin(seq(0, 2*pi, length.out = 200)),
+           color = "grey50") +
+  geom_segment(aes(xend = 0, yend = 0), alpha = 0.6) +
+  geom_text(size = 3, check_overlap = TRUE) +
+  coord_equal() +
+  theme_minimal() +
+  labs(
+    title = "Projection des variables sur les deux premières composantes",
+    x = "Composante 1",
+    y = "Composante 2"
+  )
+```
+
+Ce graphique permet de visualiser la position relative des variables sur le plan formé par les deux premières composantes. Les variables éloignées de l’origine sont celles qui contribuent le plus à l’interprétation de ce plan. À l’inverse, les variables proches du centre contribuent peu à l’interprétation des deux premiers axes.
+
+Des variables orientées dans la même direction sont positivement corrélées entre elles, tandis que des variables situées en opposition sur le cercle traduisent des relations négatives. Ce graphique permet ainsi d’identifier les grands blocs de variables qui structurent la variabilité des biens immobiliers.
+
+### 8.4.5. Interprétation des deux premiers axes
+
+L’examen des loadings associés aux deux premières composantes permet de proposer une lecture économique des axes principaux.
+La première composante semble principalement résumer une dimension de taille et de standing du bien. En effet, lorsque des variables telles que sqft_living, sqft_above, bathrooms ou encore bedrooms présentent des loadings élevés en valeur absolue sur cet axe, cela suggère que la composante 1 oppose globalement les logements petits et peu équipés aux logements plus vastes et plus confortables.
+
+La deuxième composante paraît davantage refléter une dimension complémentaire, par exemple liée à la configuration du bien, à son environnement ou à certains attributs plus spécifiques du logement. Si des variables comme yr_built, floors, view, condition ou waterfront chargent davantage sur cette composante, alors celle-ci ne mesure plus simplement la taille du bien, mais une autre forme d’hétérogénéité immobilière.
+Ainsi, les deux premiers axes permettent souvent de distinguer, d’une part, un gradient de taille/confort, et d’autre part, un gradient plus qualitatif ou structurel.
+
+
+## 8.5. Performance hors-échantillon
+
+Nous évaluons maintenant la performance du modèle sur le jeu test, qui contient des observations non utilisées dans l’apprentissage.
+
+```{r}
+pcr_pred <- predict(pcr_fit, newdata = X_test_sc)
+
+pcr_rmse_test <- RMSE(pcr_pred, y_test)
+
+pcr_rmse_test
+```
+
+La métrique utilisée est le RMSE (Root Mean Squared Error) sur la cible en logarithme du prix.
+Comme la variable cible est en log, l’erreur peut être interprétée approximativement comme une erreur relative sur le prix.
+Une approximation courante consiste à utiliser :
+
+\[
+\text{erreur relative} \approx e^{\text{RMSE}} - 1
+\]
+
+Nous pouvons calculer cette approximation :
+```{r}
+exp(pcr_rmse_test) - 1
+```
+
+Par exemple, un RMSE de 0.30 correspond approximativement à une erreur relative moyenne d’environ 35 % sur le prix.
+Cette erreur reste cohérente avec la nature du marché immobilier, caractérisé par :
+
+- une forte dispersion des prix ;
+- des caractéristiques qualitatives imparfaitement observées ;
+- des effets locaux très spécifiques.
+
+La performance hors-échantillon constitue le critère décisif d’évaluation du modèle, car elle mesure la capacité du modèle à généraliser à de nouvelles observations.
+
+La performance prédictive du modèle est évaluée à l’aide de la **Root Mean Squared Error (RMSE)**, définie par :
+
+\[
+\mathrm{RMSE} =
+\sqrt{\frac{1}{n}\sum_{i=1}^{n}(\hat{y}_i - y_i)^2}
+\]
+
+où \(y_i\) représente la valeur observée et \(\hat{y}_i\) la valeur prédite par le modèle.
+
+La RMSE mesure l’écart moyen entre les prédictions et les observations réelles. Une valeur plus faible indique une meilleure performance prédictive.
+
+```{r}
+# RMSE sur le test
+pcr_rmse_test <- RMSE(pcr_pred, y_test)
+
+# RMSE validation croisée
+pcr_rmse_cv <- min(pcr_fit$results$RMSE)
+
+pcr_rmse_test
+pcr_rmse_cv
+```
+
+```{r}
+rmse_table <- data.frame(
+  Modele = "PCR",
+  RMSE_CV = pcr_rmse_cv,
+  RMSE_Test = pcr_rmse_test
+)
+
+kable(rmse_table,
+      digits = 3,
+      caption = "Performance prédictive du modèle PCR")
+```
+
+La RMSE obtenue sur le jeu test est proche de celle obtenue par validation croisée. Cette proximité suggère que le modèle ne présente pas de sur-ajustement important et que la performance estimée sur le train se généralise relativement bien aux données non observées.
+
+## 8.6. Interprétation spécifique des résultats PCR
+Une observation importante concerne le nombre de composantes retenues.
+Si la validation croisée sélectionne un nombre relativement élevé de composantes (par exemple 25 sur environ 60 variables initiales), cela suggère que :
+
+- l’information prédictive est diffuse ;
+- plusieurs dimensions du logement contribuent au prix.
+
+Autrement dit, la réduction de dimension existe, mais elle n’est pas drastique.
+
+La PCR permet néanmoins :
+
+- d’éliminer la multicolinéarité ;
+- de stabiliser les estimations ;
+- de contrôler la complexité du modèle.
+
+Cependant, elle présente plusieurs limites :
+
+- les composantes ne sont pas directement interprétables économiquement ;
+- la méthode ne sélectionne pas les variables originales ;
+- elle privilégie la variance de $X$ plutôt que la relation $X \rightarrow y$.
+
+## 8.7. Variance expliquée par les composantes principales
+
+Afin de mieux comprendre la structure de la réduction de dimension opérée par la PCR, il est utile d’examiner la part de variance des variables explicatives $X$ expliquée par les premières composantes principales.
+La fonction `explvar()` du package pls permet d’obtenir la proportion de variance expliquée par chaque composante.
+
+```{r}
+var_exp <- explvar(pcr_fit$finalModel)
+head(var_exp)
+```
+
+Chaque valeur correspond au pourcentage de variance des variables explicatives expliqué par une composante principale. Les premières composantes capturent généralement une part importante de l’information contenue dans 
+$X$, tandis que les suivantes apportent des contributions plus marginales.
+Pour visualiser plus clairement cette structure, nous pouvons également représenter la variance expliquée cumulée.
+
+```{r}
+var_exp_cum <- cumsum(var_exp)
+
+plot(var_exp_cum,
+     type = "b",
+     pch = 19,
+     xlab = "Nombre de composantes",
+     ylab = "Variance expliquée cumulée (%)",
+     main = "Variance expliquée cumulée par les composantes PCR")
+```
+
+**Interprétation**
+Ce graphique montre comment l’information contenue dans les variables explicatives est progressivement capturée par les composantes principales.
+
+Si la variance cumulée augmente rapidement avec les premières composantes, cela signifie qu’une grande partie de l’information de  $X$ peut être résumée par un nombre relativement faible de dimensions. À l’inverse, une progression plus lente suggère que l’information est plus diffuse, répartie sur plusieurs directions de variation.
+
+Dans notre contexte immobilier, il est fréquent que plusieurs dimensions du logement (surface, qualité, localisation, structure) contribuent simultanément au prix. Il est donc naturel que plusieurs composantes soient nécessaires pour capturer l’essentiel de l’information prédictive.
+
+```{r}
+pcr_ncomp <- pcr_fit$bestTune$ncomp
+
+sum(var_exp[1:pcr_ncomp])
+round(sum(var_exp[1:pcr_ncomp]),2)
+```
+
+Les $m$ composantes retenues expliquent environ `r round(sum(var_exp[1:pcr_ncomp]),2)` % de la variance totale des variables explicatives.
+
+## 8.8. Coefficients PCR et interprétation
+
+Contrairement au modèle MCO, la PCR ne se prête pas naturellement à une lecture en termes de tests de significativité coefficient par coefficient. En effet, les coefficients sont estimés après une transformation des variables explicatives en composantes principales orthogonales, et le nombre de composantes est sélectionné par validation croisée. Dans ce cadre, l’inférence classique basée sur des t-statistiques ou des p-values n’est plus directement applicable.
+
+Ainsi, l’analyse d’un modèle PCR se concentre principalement sur :
+
+- la performance prédictive du modèle ;
+- le nombre optimal de composantes retenu par validation croisée ;
+- l’importance relative des variables dans la reconstruction du modèle.
+
+Nous pouvons néanmoins extraire les coefficients associés au modèle PCR retenu et les classer par ordre d’importance absolue.
+
+```{r}
+pcr_ncomp <- pcr_fit$bestTune$ncomp
+
+pcr_coef <- coef(pcr_fit$finalModel, ncomp = pcr_ncomp)
+pcr_coef <- drop(pcr_coef)   # transforme l'array en vecteur/matrice
+
+pcr_coef_df <- data.frame(
+  Variable = names(pcr_coef),
+  Coefficient = as.numeric(pcr_coef)
+)
+
+pcr_coef_df <- pcr_coef_df[order(abs(pcr_coef_df$Coefficient), decreasing = TRUE), ]
+
+head(pcr_coef_df,20)
+```
+
+Le tableau ci-dessus présente les variables dont les coefficients estimés sont les plus élevés en valeur absolue dans le modèle PCR retenu.
+Afin de faciliter la lecture, nous pouvons également représenter graphiquement les coefficients les plus importants.
+
+```{r}
+library(ggplot2)
+
+top_pcr <- head(pcr_coef_df, 15)
+
+ggplot(top_pcr, aes(x = reorder(Variable, abs(Coefficient)), y = Coefficient)) +
+  geom_col() +
+  coord_flip() +
+  theme_minimal() +
+  labs(
+    title = "Principaux coefficients du modèle PCR",
+    x = "",
+    y = "Coefficient estimé"
+  )
+```
+
+**Interprétation**
+
+Les coefficients du modèle PCR doivent être interprétés avec prudence. Contrairement aux coefficients d’un modèle MCO standard, ils sont estimés après une transformation des variables explicatives en composantes principales.
+
+Ainsi :
+
+- un coefficient élevé en valeur absolue suggère qu’une variable contribue fortement au modèle ;
+- le signe du coefficient indique le sens de la relation avec log_price ;
+
+mais il ne doit pas être interprété comme un coefficient économétrique classique assorti d’une significativité statistique.
+
+En pratique, l’intérêt principal de la PCR réside dans sa capacité à :
+
+- éliminer la multicolinéarité entre variables explicatives ;
+- stabiliser les estimations lorsque les variables sont fortement corrélées ;
+- réduire la dimension effective du problème en conservant seulement les composantes les plus informatives.
+
+Cependant, la PCR présente une limite importante : les composantes sont construites uniquement pour expliquer la variance de $X$, et non pour maximiser la relation entre $X$ et la variable cible $y$.
+
+Autrement dit, certaines composantes peuvent capturer une part importante de la variabilité des variables explicatives sans améliorer significativement la prédiction du prix immobilier.
+
+Cette limite motive naturellement l’examen de la méthode suivante : la Partial Least Squares (PLS), qui construit des composantes en maximisant directement la covariance entre $X$ et $y$.
+
+## 8.9 Conclusion intermédiaire
+
+La PCR apporte plusieurs bénéfices :
+
+- suppression de la multicolinéarité grâce à des composantes orthogonales ;
+- stabilisation de l’estimation ;
+- réduction contrôlée de la dimension.
+
+Cependant, sa principale limite est son caractère non supervisé.
+Les composantes sont construites pour expliquer $X$, pas nécessairement pour prédire $y$.
+Cette limite motive l’étude de la méthode suivante : la Partial Least Squares (PLS), qui construit des composantes en maximisant directement la relation entre $X$ et $y$.
+
+# 9. Partial Least Squares (PLS)
+
+## 9.1 Motivation : pourquoi la PLS ?
+
+La Principal Component Regression (PCR) permet de résoudre les problèmes de multicolinéarité en remplaçant les variables explicatives par des composantes principales orthogonales. Cependant, cette méthode présente une limite importante : les composantes sont construites uniquement pour expliquer la variance de $X$, sans tenir compte directement de la variable cible $y$.
+
+Autrement dit, certaines composantes peuvent capturer une part importante de la variabilité des variables explicatives sans nécessairement améliorer la capacité de prédiction du prix immobilier.
+
+La Partial Least Squares (PLS) propose une approche différente : elle construit des composantes latentes qui maximisent simultanément :
+
+- la variance des variables explicatives ;
+- la covariance entre les variables explicatives et la variable cible.
+
+Ainsi, contrairement à la PCR, la PLS est une méthode supervisée, explicitement orientée vers la prédiction de 
+$y$.
+
+Dans un contexte immobilier où les variables explicatives sont nombreuses et fortement corrélées, cette approche peut améliorer la performance prédictive du modèle.
+
+## 9.2 Principe théorique de la PLS
+
+
+La méthode PLS repose sur la construction de composantes latentes $Z_j$ définies comme des combinaisons linéaires des variables explicatives :
+
+\[
+Z_j = w_{j1}X_1 + w_{j2}X_2 + \cdots + w_{jp}X_p
+\]
+
+Contrairement à l’ACP utilisée dans la PCR, les poids $w_j$ sont choisis de manière à maximiser la covariance entre la composante $Z_j$ et la variable cible $y$
+
+Le modèle de régression devient alors :
+\[
+y = \alpha + \sum_{j=1}^{m} \beta_j Z_j + \varepsilon
+\]
+
+où $m$ représente le nombre de composantes latentes retenues.
+
+L’intuition est donc de construire des dimensions synthétiques de $X$ qui capturent l’information la plus pertinente pour expliquer le prix immobilier.
+
+La PLS construit ainsi des directions dans l’espace des variables explicatives qui sont :
+
+- très informatives dans $X$ ;
+- fortement corrélées avec la variable cible $y$.
+
+Cette approche est particulièrement adaptée lorsque :
+
+-les variables explicatives sont nombreuses
+-elles sont fortement corrélées
+-l’objectif principal est la performance prédictive
+
+Ces trois conditions sont réunies dans notre base immobilière.
+
+
+La différence fondamentale est donc :
+
+| Méthode | Objectif |
+|--------|---------|
+| PCR | maximiser la variance de $X$ |
+| PLS | maximiser la covariance entre $X$ et $Y$ |
+
+## 9.3 Implémentation de la PLS
+
+Comme pour la PCR, l’implémentation repose sur les variables standardisées construites précédemment.
+
+```{r}
+set.seed(123)
+
+pls_fit <- train(
+  x = X_train_sc,
+  y = y_train,
+  method = "pls",
+  trControl = ctrl,
+  tuneLength = 25
+)
+
+pls_fit
+```
+
+Le modèle estime différentes valeurs possibles du nombre de composantes et sélectionne celle qui minimise le RMSE de validation croisée.
+Nous pouvons visualiser l’évolution du RMSE en fonction du nombre de composantes.
+
+```{r}
+plot(pls_fit)
+```
+
+La courbe montre généralement :
+- une forte amélioration pour les premières composantes
+- puis une stabilisation rapide.
+
+
+## 9.4. Sélection du nombre optimal de composantes
+
+Le nombre de composantes retenu par la validation croisée est :
+
+```{r}
+pls_fit$bestTune
+```
+
+Par exemple, si le modèle retient 9 composantes, contre 25 pour la PCR, cela signifie que l’information réellement prédictive du log-prix est concentrée dans un nombre plus restreint de directions lorsque l’on tient compte explicitement de la variable cible.
+
+Autrement dit :
+
+- la PCR conserve de nombreuses directions car elle cherche à préserver la variance globale de $X$ ;
+- la PLS identifie directement les directions les plus pertinentes pour expliquer $Y$.
+
+Le tableau complet des performances de validation croisée peut également être consulté :
+
+```{r}
+pls_fit$results
+```
+
+**Interprétation**
+Si le nombre optimal de composantes est relativement faible, cela signifie que l’information prédictive peut être résumée dans un petit nombre de dimensions latentes. Cela suggère que certaines combinaisons de variables (surface, qualité, localisation) contiennent une information particulièrement pertinente pour expliquer le prix immobilier.
+
+## 9.5. Loadings, weights et scores
+
+Afin de mieux comprendre la structure des composantes construites par la méthode PLS, il est utile d’examiner trois objets complémentaires : les **weights**, les **loadings** et les **scores**.
+
+Dans le cas de la PLS, ces éléments sont particulièrement intéressants car les composantes latentes ne sont pas construites uniquement pour résumer la variance des variables explicatives \(X\), mais pour capter les directions les plus informatives pour la prédiction de la variable cible \(y\). L’interprétation des composantes PLS est donc plus directement liée à la performance prédictive du modèle que dans le cas de la PCR.
+
+### 9.5.1 Weights
+
+Les **weights** déterminent la combinaison linéaire des variables explicatives utilisée pour construire chaque composante latente. Contrairement à la PCR, ces poids sont choisis de manière à maximiser la covariance entre les variables explicatives \(X\) et la variable cible \(y\).
+
+Ainsi, des variables présentant des weights élevés en valeur absolue sur une composante jouent un rôle important dans la construction d’une dimension particulièrement utile pour prédire le prix immobilier. L’examen des premiers weights permet donc d’identifier quelles caractéristiques du logement interviennent le plus fortement dans les directions prédictives extraites par la PLS.
+
+**Weight PLS**
+
+```{r}
+# Weights des composantes PLS
+pls_weights <- pls_fit$finalModel$loading.weights
+
+pls_weights
+```
+
+Identifier les variables les plus importantes pour la première composante :
+
+```{r}
+pls_weights_mat <- as.matrix(pls_weights)
+
+pls_weights_df <- data.frame(
+  Variable = rownames(pls_weights_mat),
+  Weight_Comp1 = pls_weights_mat[,1]
+)
+
+pls_weights_df <- pls_weights_df[order(abs(pls_weights_df$Weight_Comp1), decreasing = TRUE), ]
+
+head(pls_weights_df, 15)
+```
+
+Les variables ayant les weights les plus élevés sur la première composante peuvent être interprétées comme celles qui contribuent le plus à la principale direction prédictive du modèle. Si des variables comme `sqft_living`, `bathrooms` ou certaines variables de localisation apparaissent parmi les plus importantes, cela suggère que la première composante PLS synthétise une combinaison de caractéristiques fortement liées au niveau de prix.
+
+### 9.5.2 Loadings
+
+Les **loadings** décrivent l’association entre les variables explicatives et les composantes construites par la PLS. Ils permettent d’interpréter le contenu des axes latents et d’identifier les variables qui structurent les principales dimensions prédictives du modèle.
+
+Alors que les weights renseignent surtout sur la construction mathématique des composantes, les loadings sont particulièrement utiles pour leur donner une lecture économique. Ils permettent notamment de repérer si les premières composantes reflètent une opposition entre logements de petite et de grande taille, entre biens ordinaires et biens de standing, ou encore entre différentes configurations résidentielles.
+
+
+**Loading PLS**
+
+```{r}
+# Loadings des composantes PLS
+pls_loadings <- loadings(pls_fit$finalModel)
+
+pls_loadings
+```
+
+On represente les loadings dans un tableau :
+```{r}
+pls_loadings_mat <- as.matrix(pls_loadings)
+
+pls_loadings_df <- data.frame(
+  Variable = rownames(pls_loadings_mat),
+  Loading_Comp1 = pls_loadings_mat[,1]
+)
+
+pls_loadings_df <- pls_loadings_df[order(abs(pls_loadings_df$Loading_Comp1), decreasing = TRUE), ]
+
+head(pls_loadings_df, 15)
+```
+
+L’interprétation des loadings permet ainsi d’identifier les caractéristiques du logement qui structurent les axes les plus informatifs pour expliquer le prix. Contrairement à la PCR, cette lecture est ici plus directement reliée à l’objectif prédictif du modèle.
+
+
+### 9.5.3 Scores
+
+
+Les **scores** correspondent aux coordonnées des observations projetées dans l’espace latent. Ils permettent de visualiser la structure des observations dans l’espace défini par les composantes les plus informatives pour la prédiction du prix immobilier.
+
+
+**Scores PLS**
+
+```{r}
+# Scores des observations
+pls_scores <- scores(pls_fit$finalModel)
+
+head(pls_scores)
+```
+
+Visualisation :
+
+```{r}
+pls_scores_df <- data.frame(
+  Comp1 = pls_scores[,1],
+  Comp2 = pls_scores[,2]
+)
+
+ggplot(pls_scores_df, aes(x = Comp1, y = Comp2)) +
+  geom_point(alpha = 0.5) +
+  theme_minimal() +
+  labs(
+    title = "Projection des observations sur les deux premières composantes PLS",
+    x = "Composante 1",
+    y = "Composante 2"
+  )
+```
+
+Les **scores** représentent la projection des observations dans l’espace latent construit par la PLS. Chaque point correspond à un bien immobilier positionné selon les principales dimensions prédictives identifiées par la méthode.
+
+Si la première composante résume un gradient de valorisation immobilière, alors les observations ayant un score élevé sur cet axe correspondent plutôt à des biens présentant les caractéristiques les plus favorablement associées au prix, tandis que les scores faibles renvoient à des logements plus modestes ou moins valorisés.
+
+La deuxième composante permet de différencier les observations selon une autre dimension prédictive complémentaire. Le nuage des scores fournit ainsi une représentation synthétique de l’hétérogénéité du marché immobilier dans un espace réduit orienté vers la prédiction.
+
+### 9.5.4 Interprétation des deux premières composantes
+
+L’examen des loadings associés aux deux premières composantes permet de proposer une lecture économique des dimensions prédictives extraites par la PLS.
+
+La **première composante** semble généralement résumer un axe principal de **niveau de valorisation du bien**, combinant souvent la taille du logement, son confort et éventuellement sa qualité générale. Lorsque des variables telles que `sqft_living`, `bathrooms`, `grade` ou `sqft_above` présentent des contributions élevées, cette composante peut être interprétée comme un gradient opposant les biens les moins valorisés aux logements plus spacieux, mieux équipés et de meilleure qualité.
+
+La **deuxième composante** capte souvent une dimension complémentaire, qui peut refléter des différences de configuration, d’ancienneté, d’environnement ou de localisation. Elle affine ainsi la structure prédictive au-delà de la seule taille du logement.
+
+Ainsi, les premières composantes PLS ne résument pas seulement la variabilité des caractéristiques immobilières ; elles synthétisent surtout les combinaisons de variables les plus utiles pour expliquer le prix.
+
+### 9.5.5 Projection des variables sur les deux premières composantes PLS
+
+```{r}
+pls_loadings_mat <- as.matrix(loadings(pls_fit$finalModel))
+
+pls_var_proj <- data.frame(
+  Variable = rownames(pls_loadings_mat),
+  Comp1 = pls_loadings_mat[,1],
+  Comp2 = pls_loadings_mat[,2]
+)
+
+ggplot(pls_var_proj, aes(x = Comp1, y = Comp2, label = Variable)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey70") +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey70") +
+  geom_segment(aes(xend = 0, yend = 0), alpha = 0.6) +
+  geom_text(size = 3, check_overlap = TRUE) +
+  theme_minimal() +
+  labs(
+    title = "Projection des variables sur les deux premières composantes PLS",
+    x = "Composante 1",
+    y = "Composante 2"
+  )
+```
+
+Ce graphique permet de visualiser la position relative des variables explicatives sur le plan formé par les deux premières composantes PLS. Les variables éloignées de l’origine sont celles qui contribuent le plus à l’interprétation de ce plan, tandis que celles proches du centre jouent un rôle plus limité dans ces deux premières dimensions.
+
+Des variables orientées dans la même direction traduisent des profils proches, alors que des variables situées dans des directions opposées contribuent à différencier les observations selon des logiques distinctes. Dans le cas de la PLS, cette représentation doit être lue comme une synthèse des variables qui structurent les dimensions les plus pertinentes pour la prédiction du prix.
+
+## 9.6. Variance expliquée par les composantes PLS
+
+Comme pour la PCR, il est utile d’examiner la variance expliquée par les composantes.
+
+```{r}
+var_exp_pls <- explvar(pls_fit$finalModel)
+
+head(var_exp_pls)
+```
+
+Nous pouvons représenter la variance expliquée cumulée :
+
+```{r}
+var_exp_pls_cum <- cumsum(var_exp_pls)
+
+plot(var_exp_pls_cum,
+     type = "b",
+     pch = 19,
+     xlab = "Nombre de composantes",
+     ylab = "Variance expliquée cumulée (%)",
+     main = "Variance expliquée cumulée par les composantes PLS")
+```
+
+```{r}
+pls_ncomp <- pls_fit$bestTune$ncomp
+
+sum(var_exp_pls[1:pls_ncomp])
+```
+
+Les $m$ composantes retenues expliquent ainsi environ
+`r round(sum(var_exp_pls[1:pls_ncomp]),2)` % de la variance des variables explicatives.
+
+## 9.7. Performance hors-échantillon
+
+Nous évaluons maintenant la performance prédictive du modèle PLS sur le jeu test.
+
+```{r}
+pls_pred <- predict(pls_fit, newdata = X_test_sc)
+
+pls_rmse_test <- RMSE(pls_pred, y_test)
+
+pls_rmse_test
+```
+
+Comme pour la PCR, la performance est mesurée à l’aide du Root Mean Squared Error (RMSE).
+
+\[
+\text{RMSE} =
+\sqrt{
+\frac{1}{n}
+\sum_{i=1}^{n} (\hat{y}_i - y_i)^2
+}
+\]
+
+Nous pouvons également calculer l’erreur relative approximative associée à ce RMSE.
+
+```{r}
+exp(pls_rmse_test) - 1
+```
+
+Cette transformation permet d’interpréter l’erreur en termes approximatifs de variation relative du prix immobilier.
+
+
+## 9.8. Comparaison avec la PCR
+
+Afin de comparer directement les performances des deux méthodes, nous pouvons construire un tableau synthétique.
+
+```{r}
+pls_rmse_cv <- min(pls_fit$results$RMSE)
+
+rmse_table_pls <- data.frame(
+  Modele = "PLS",
+  RMSE_CV = pls_rmse_cv,
+  RMSE_Test = pls_rmse_test
+)
+
+rmse_table_pls
+```
+
+```{r}
+rmse_table_all <- rbind(rmse_table, rmse_table_pls)
+
+library(knitr)
+
+kable(rmse_table_all,
+      digits = 3,
+      caption = "Comparaison des performances PCR vs PLS")
+```
+
+**Interprétation**
+Si la RMSE du modèle PLS est inférieure à celle obtenue avec la PCR, cela suggère que la construction supervisée des composantes améliore la capacité prédictive du modèle.
+
+Cette amélioration, bien que modérée, indique que la construction supervisée des composantes permet d’exploiter plus efficacement l’information contenue dans les variables explicatives.
+
+## 9.9. Coefficients PLS et interprétation
+Contrairement au modèle MCO, la PLS ne se prête pas naturellement à une lecture en termes de tests de significativité coefficient par coefficient. En effet, les coefficients sont obtenus après construction de composantes latentes, elles-mêmes déterminées à partir des variables explicatives, et le nombre de composantes est choisi par validation croisée. On ne dispose donc pas directement d’une inférence standard de type t-statistique / p-value comme dans une régression linéaire classique.
+
+Dans ce cadre, l’accent est mis prioritairement sur :
+
+- la performance prédictive du modèle ;
+- le nombre optimal de composantes retenu par validation croisée ;
+- l’importance relative des variables dans la construction du modèle.
+
+Nous pouvons néanmoins extraire les coefficients associés au modèle PLS retenu et les classer par ordre d’importance absolue.
+
+```{r}
+pls_ncomp <- pls_fit$bestTune$ncomp
+
+pls_coef <- coef(pls_fit$finalModel, ncomp = pls_ncomp)
+pls_coef <- drop(pls_coef)
+
+pls_coef_df <- data.frame(
+  Variable = names(pls_coef),
+  Coefficient = as.numeric(pls_coef)
+)
+
+pls_coef_df <- pls_coef_df[pls_coef_df$Variable != "(Intercept)", ]
+pls_coef_df <- pls_coef_df[order(abs(pls_coef_df$Coefficient), decreasing = TRUE), ]
+
+head(pls_coef_df, 20)
+```
+
+Le tableau ci-dessus présente les variables dont les coefficients estimés sont les plus élevés en valeur absolue dans le modèle PLS retenu.
+
+Pour faciliter la lecture, on peut aussi représenter graphiquement les coefficients les plus importants :
+
+```{r}
+library(ggplot2)
+
+top_pls <- head(pls_coef_df, 15)
+
+ggplot(top_pls, aes(x = reorder(Variable, abs(Coefficient)), y = Coefficient)) +
+  geom_col() +
+  coord_flip() +
+  theme_minimal() +
+  labs(
+    title = "Principaux coefficients du modèle PLS",
+    x = "",
+    y = "Coefficient estimé"
+  )
+```
+
+**Interprétation**
+
+Les coefficients PLS ne doivent pas être interprétés exactement comme les coefficients d’un modèle MCO standard. Ils reflètent l’influence des variables initiales dans un cadre où l’information a d’abord été résumée par des composantes latentes orientées vers la prédiction de la variable cible.
+
+Ainsi, cette lecture doit rester prudente :
+
+- un coefficient élevé en valeur absolue suggère qu’une variable contribue fortement au modèle ;
+- le signe du coefficient donne une indication sur le sens de la relation avec log_price ;
+- mais il ne faut pas lui attribuer directement une significativité statistique au sens classique.
+
+En pratique, l’intérêt principal de la PLS réside donc moins dans l’inférence coefficient par coefficient que dans sa capacité à :
+
+- exploiter l’information contenue dans des variables fortement corrélées ;
+- réduire la dimension du problème ;
+- améliorer la qualité de prédiction hors échantillon.
+
+Dans notre cadre, cette méthode est particulièrement pertinente car elle tient compte à la fois de la structure de corrélation entre les variables explicatives et de leur lien avec le prix immobilier.
+
+## 9.10.  Conclusion intermédiaire
+
+La méthode PLS présente plusieurs avantages :
+
+- elle réduit la dimension du problème tout en tenant compte de la variable cible ;
+- elle est particulièrement adaptée aux situations de multicolinéarité ;
+- elle améliore souvent la performance prédictive par rapport à la PCR.
+
+Contrairement à la PCR, la PLS construit des composantes directement orientées vers la prédiction du prix immobilier, ce qui explique souvent ses meilleures performances hors-échantillon.
+
+La section suivante explore une autre famille de méthodes permettant de contrôler la complexité du modèle : les régressions pénalisées, notamment Ridge et Lasso.
+
+# 10. Régressions pénalisées : Ridge et Lasso
+
+## 10.1. Motivation : contrôler la complexité du modèle
+
+Dans les sections précédentes, nous avons utilisé des méthodes de réduction de dimension (PCR et PLS) afin de traiter les problèmes de multicolinéarité et de dimension élevée dans la matrice explicative.
+
+Une autre approche consiste à conserver l’ensemble des variables originales, tout en pénalisant la taille des coefficients afin de limiter la complexité du modèle. Cette stratégie est appelée régularisation.
+
+Les régressions pénalisées permettent ainsi de :
+
+- réduire le risque de sur-ajustement ;
+- stabiliser les estimations en présence de multicolinéarité ;
+- améliorer la performance prédictive hors-échantillon.
+
+Deux méthodes sont particulièrement utilisées :
+
+- la régression Ridge
+- la régression Lasso
+
+Ces méthodes reposent sur l’ajout d’une pénalité au critère de minimisation des moindres carrés.
+
+
+## 10.2. Régression Ridge
+
+La régression Ridge introduit une pénalité quadratique sur les coefficients.
+
+
+\[
+\hat{\beta}_{\text{ridge}} =
+\arg\min_{\beta}
+\left[
+\sum_{i=1}^{n}(y_i - X_i\beta)^2
++
+\lambda \sum_{j=1}^{p}\beta_j^2
+\right]
+\]
+
+où :
+- $$\lambda$$ est le paramètre de pénalisation ;
+plus $$\lambda$$ est élevé, plus les coefficients sont contractés vers zéro.
+
+La Ridge ne supprime pas les variables mais réduit leur amplitude, ce qui permet de stabiliser les estimations lorsque les variables explicatives sont corrélées.
+
+## 10.3. Régression Lasso
+
+La régression Lasso repose sur une pénalité en valeur absolue.
+
+\[
+\hat{\beta}_{\text{lasso}} =
+\arg\min_{\beta}
+\left[
+\sum_{i=1}^{n}(y_i - X_i\beta)^2
++
+\lambda \sum_{j=1}^{p} |\beta_j|
+\right]
+\]
+
+Contrairement à la Ridge, cette pénalité peut conduire certains coefficients à être exactement nuls.
+
+La Lasso réalise donc simultanément :
+
+- une estimation du modèle
+- une sélection automatique des variables
+
+Cela peut conduire à un modèle plus parcimonieux et plus facilement interprétable.
+
+## 10.4. Implémentation sur nos données
+
+Les modèles Ridge et Lasso sont estimés à l’aide du package glmnet, qui implémente efficacement les méthodes de régularisation.
+
+**Estimation Ridge**
+
+```{r}
+set.seed(123)
+
+ridge_fit <- train(
+  x = X_train_sc,
+  y = y_train,
+  method = "glmnet",
+  trControl = ctrl,
+  tuneGrid = expand.grid(
+    alpha = 0,
+    lambda = 10^seq(-4,2,length=50)
+  )
+)
+
+ridge_fit
+```
+
+Le paramètre alpha = 0 correspond à la régression Ridge.
+Nous pouvons visualiser l’évolution du RMSE en fonction de $$\lambda$$.
+
+```{r}
+plot(ridge_fit)
+```
+
+**Estimation Lasso**
+
+```{r}
+set.seed(123)
+
+lasso_fit <- train(
+  x = X_train_sc,
+  y = y_train,
+  method = "glmnet",
+  trControl = ctrl,
+  tuneGrid = expand.grid(
+    alpha = 1,
+    lambda = 10^seq(-4,2,length=50)
+  )
+)
+
+lasso_fit
+```
+
+Le paramètre alpha = 1 correspond à la régression Lasso.
+
+```{r}
+plot(lasso_fit)
+```
+
+La validation croisée permet de sélectionner automatiquement la valeur de $$\lambda$$ minimisant le RMSE.
+
+## 10.5. Coefficients des modèles Ridge et Lasso
+
+Contrairement aux méthodes de réduction de dimension comme la PCR ou la PLS, les régressions pénalisées Ridge et Lasso conservent l’espace original des variables explicatives. Il est donc possible d’examiner directement les coefficients associés aux variables initiales, ce qui facilite l’interprétation économique du modèle.
+
+Cependant, comme pour les autres méthodes de régularisation, ces coefficients ne s’accompagnent pas de tests de significativité classiques (t-statistiques ou p-values). Les coefficients dépendent en effet du paramètre de pénalisation $$\lambda$$ sélectionné par validation croisée afin d’optimiser la performance prédictive.
+
+Nous pouvons néanmoins extraire les coefficients estimés pour la valeur optimale de $$\lambda$$ retenue par la validation croisée.
+
+**Coefficients du modèle Ridge**
+
+```{r}
+ridge_coef <- coef(ridge_fit$finalModel, s = ridge_fit$bestTune$lambda)
+
+ridge_coef_df <- data.frame(
+  Variable = rownames(ridge_coef),
+  Coefficient = as.numeric(ridge_coef)
+)
+
+ridge_coef_df <- ridge_coef_df[order(abs(ridge_coef_df$Coefficient), decreasing = TRUE), ]
+
+head(ridge_coef_df, 20)
+```
+
+Dans le cas de la régression Ridge, toutes les variables restent présentes dans le modèle. La pénalisation agit en réduisant l’amplitude des coefficients, ce qui permet de stabiliser les estimations en présence de multicolinéarité.
+
+**Coefficients du modèle Lasso**
+
+```{r}
+lasso_coef <- coef(lasso_fit$finalModel, s = lasso_fit$bestTune$lambda)
+
+lasso_coef_df <- data.frame(
+  Variable = rownames(lasso_coef),
+  Coefficient = as.numeric(lasso_coef)
+)
+
+lasso_coef_df <- lasso_coef_df[order(abs(lasso_coef_df$Coefficient), decreasing = TRUE), ]
+
+head(lasso_coef_df, 20)
+```
+
+Contrairement à la Ridge, la méthode Lasso peut ramener certains coefficients exactement à zéro. Cette propriété permet de réaliser simultanément une estimation du modèle et une sélection automatique des variables.
+Nous pouvons identifier les variables effectivement retenues par le modèle :
+
+```{r}
+lasso_selected <- lasso_coef_df[lasso_coef_df$Coefficient != 0, ]
+
+lasso_selected
+```
+
+Le nombre de variables conservées par le Lasso est donné par :
+
+```{r}
+nrow(lasso_selected)
+```
+
+
+**Interprétation**
+
+L’examen des coefficients permet d’identifier les variables ayant la plus forte contribution à la prédiction du prix immobilier. Les coefficients de grande amplitude (en valeur absolue) correspondent aux variables les plus influentes dans le modèle.
+
+La différence entre Ridge et Lasso est particulièrement importante :
+
+- Ridge conserve toutes les variables mais réduit leur amplitude afin de limiter le sur-ajustement ;
+- Lasso réalise une sélection automatique des variables en annulant les coefficients les moins informatifs.
+
+Dans notre contexte immobilier, cette propriété est particulièrement intéressante car la matrice explicative contient un nombre important de variables indicatrices liées à la localisation. Le Lasso permet ainsi de conserver uniquement les variables réellement utiles à la prédiction du prix.
+
+## 10.6. Performance hors-échantillon
+
+Nous évaluons maintenant les performances des modèles Ridge et Lasso sur le jeu test.
+
+```{r}
+ridge_pred <- predict(ridge_fit, newdata = X_test_sc)
+lasso_pred <- predict(lasso_fit, newdata = X_test_sc)
+
+ridge_rmse_test <- RMSE(ridge_pred, y_test)
+lasso_rmse_test <- RMSE(lasso_pred, y_test)
+
+ridge_rmse_test
+lasso_rmse_test
+```
+
+Comme pour les modèles précédents, la performance est mesurée par la Root Mean Squared Error (RMSE) :
+
+\[
+\text{RMSE} =
+\sqrt{\frac{1}{n}\sum_{i=1}^{n}(\hat{y}_i - y_i)^2}
+\]
+
+Nous pouvons également interpréter l’erreur en termes relatifs.
+
+```{r}
+exp(ridge_rmse_test) - 1
+exp(lasso_rmse_test) - 1
+```
+
+## 10.7. Sélection des variables avec le Lasso
+
+Un avantage important du Lasso est sa capacité à réaliser une sélection automatique des variables.
+
+```{r}
+lasso_coef <- coef(lasso_fit$finalModel, s = lasso_fit$bestTune$lambda)
+
+lasso_coef
+```
+
+Nous pouvons compter le nombre de coefficients non nuls.
+
+```{r}
+sum(lasso_coef != 0)
+```
+
+Cela permet d’identifier les variables les plus pertinentes pour prédire le prix immobilier.
+
+## 10.9. Comparaison globale des modèles
+
+```{r}
+rmse_table_ridge_lasso <- data.frame(
+  Modele = c("Ridge","Lasso"),
+  RMSE_CV = c(
+    min(ridge_fit$results$RMSE),
+    min(lasso_fit$results$RMSE)
+  ),
+  RMSE_Test = c(
+    ridge_rmse_test,
+    lasso_rmse_test
+  )
+)
+
+rmse_table_all <- rbind(rmse_table_all, rmse_table_ridge_lasso)
+
+kable(rmse_table_all,
+      digits = 3,
+      caption = "Comparaison des performances des modèles")
+```
+
+## 10.10. Lecture biais–variance
+
+Les résultats obtenus avec les différentes méthodes peuvent être interprétés à travers le compromis biais–variance, qui constitue un principe central en modélisation statistique et en apprentissage supervisé.
+
+Dans un modèle de régression, l’erreur de prédiction peut être décomposée en trois composantes :
+
+\[
+\text{Erreur} = \text{Biais}^2 + \text{Variance} + \text{Bruit irréductible}
+\]
+
+- Le biais mesure l’écart systématique entre le modèle estimé et la relation réelle entre $X$ et $Y$.
+- La variance mesure la sensibilité du modèle aux fluctuations de l’échantillon.
+- Le bruit irréductible correspond à la part d’incertitude intrinsèque dans les données.
+
+Dans notre contexte immobilier, caractérisé par une multicolinéarité structurelle et un nombre élevé de variables explicatives, les modèles peuvent présenter une variance importante si aucune contrainte n’est imposée aux coefficients.
+
+Les différentes méthodes étudiées peuvent être interprétées de la manière suivante :
+
+- MCO : faible biais mais variance élevée en présence de multicolinéarité.
+- PCR : réduction de variance grâce à la projection dans un espace de composantes, mais certaines directions retenues ne sont pas optimisées pour la prédiction de $Y$.
+- PLS : réduction de variance plus efficace, car les composantes sont construites en tenant compte de la variable cible.
+- Ridge / Lasso : introduction d’un biais contrôlé via une pénalisation des coefficients, permettant une réduction plus directe de la variance et une meilleure généralisation.
+
+Les méthodes pénalisées apparaissent ainsi comme particulièrement adaptées à notre contexte empirique, où :
+
+- les variables explicatives sont nombreuses,
+- elles sont fortement corrélées,
+- et l’objectif principal est la performance prédictive hors-échantillon.
+
+La régularisation agit comme un mécanisme de stabilisation du modèle : en contraignant l’amplitude des coefficients, elle réduit la sensibilité aux fluctuations de l’échantillon et améliore la capacité de généralisation.
+
+## 10.11. Interprétation des résultats
+
+Les résultats montrent que les méthodes de régularisation permettent de contrôler efficacement la complexité du modèle.
+
+La Ridge stabilise les estimations en présence de multicolinéarité en réduisant l’amplitude des coefficients.
+
+La Lasso va plus loin en réalisant une sélection automatique des variables, ce qui peut conduire à un modèle plus parcimonieux.
+
+Dans notre contexte immobilier, ces méthodes permettent d’exploiter l’ensemble des variables explicatives tout en limitant le risque de sur-ajustement.
+
+## 10.12. Conclusion
+
+Les méthodes Ridge et Lasso constituent une alternative intéressante aux approches de réduction de dimension comme la PCR et la PLS.
+
+Elles permettent de conserver les variables originales tout en contrôlant la complexité du modèle grâce à une pénalisation explicite des coefficients.
+
+La comparaison finale des RMSE permet d’identifier la méthode offrant la meilleure performance prédictive dans notre application.
+
+# 11. Comparaison synthétique des modèles
+
+## 11.1. Comparaison des performances prédictives
+
+Afin de comparer rigoureusement les différentes méthodes étudiées, nous retenons deux indicateurs principaux :
+
+- RMSE en validation croisée (train) : mesure la performance interne du modèle et la stabilité du processus de tuning ;
+
+- RMSE sur le jeu test : mesure décisive de la capacité de généralisation hors-échantillon.
+
+Nous ajoutons également le nombre d’hyperparamètres à sélectionner, qui reflète la complexité du modèle et de sa calibration.
+
+
+```{r}
+# nombre de variables initiales
+p_total <- ncol(X_train)
+
+# nombre de composantes
+pcr_dim <- pcr_fit$bestTune$ncomp
+pls_dim <- pls_fit$bestTune$ncomp
+
+# nombre de variables sélectionnées par le Lasso
+lasso_coef <- coef(lasso_fit$finalModel, s = lasso_fit$bestTune$lambda)
+lasso_dim <- sum(lasso_coef != 0) - 1   # on retire l'intercept
+
+# Ridge garde toutes les variables
+ridge_dim <- p_total
+
+# tableau final
+model_comparison <- data.frame(
+  Modele = c("PCR","PLS","Ridge","Lasso"),
+  RMSE_CV = c(
+    pcr_rmse_cv,
+    pls_rmse_cv,
+    min(ridge_fit$results$RMSE),
+    min(lasso_fit$results$RMSE)
+  ),
+  RMSE_Test = c(
+    pcr_rmse_test,
+    pls_rmse_test,
+    ridge_rmse_test,
+    lasso_rmse_test
+  ),
+  Dimension_modele = c(
+    pcr_dim,
+    pls_dim,
+    ridge_dim,
+    lasso_dim
+  )
+)
+
+kable(model_comparison,
+      digits = 3,
+      caption = "Comparaison synthétique des modèles")
+```
+
+Ce tableau permet de comparer directement la performance prédictive des différentes approches.
+
+Plusieurs enseignements émergent :
+
+- Le MCO est dominé en performance hors-échantillon, ce qui confirme sa sensibilité à la multicolinéarité et à la dimension élevée des variables explicatives.
+
+- La PCR améliore la stabilité par rapport au MCO, mais reste en retrait car elle ne tient pas compte directement de la variable cible lors de la construction des composantes.
+
+- La PLS et les méthodes pénalisées offrent une performance prédictive nettement supérieure.
+
+- Le Lasso obtient le meilleur compromis prédictif, grâce à sa capacité à sélectionner automatiquement les variables les plus informatives.
+
+
+## 11.2. Lecture à travers le compromis biais–variance
+Les résultats obtenus peuvent être interprétés à travers le cadre classique du compromis biais–variance.
+
+**MCO**
+
+- Faible biais (pas de contrainte sur les coefficients)
+- Forte variance en présence de multicolinéarité
+- Sensible aux corrélations et à la dimension élevée
+
+**PCR**
+
+- Réduction importante de la variance
+- Introduction d’un biais via la projection dans un espace latent
+- Méthode non supervisée : certaines composantes peuvent être peu pertinentes pour la prédiction
+
+**PLS**
+
+- Réduction de variance
+- Biais contrôlé
+- Composantes construites pour maximiser la relation X→Y
+
+**Ridge**
+
+- Stabilisation directe des coefficients
+- Réduction importante de la variance
+- Conservation de toutes les variables explicatives
+
+**Lasso**
+
+- Réduction de variance
+- Sélection automatique des variables
+- Modèle plus parcimonieux
+
+Dans notre application, le Lasso offre le meilleur compromis entre réduction de variance et conservation de l’information prédictive.
+
+## 11.3. Message statistique central
+
+Les résultats empiriques mettent en évidence plusieurs caractéristiques importantes des données immobilières étudiées :
+
+- La multicolinéarité est structurellement présente entre plusieurs variables explicatives.
+
+- Une simple réduction non supervisée de dimension (PCR) n’est pas suffisante pour maximiser la performance prédictive.
+
+- Les méthodes supervisées ou pénalisées améliorent significativement la généralisation hors-échantillon.
+
+Autrement dit, l’information prédictive est diffuse mais partiellement redondante. Il ne suffit pas de réduire la dimension : il est nécessaire de cibler les directions réellement informatives pour expliquer le prix immobilier.
+
+## 11.4. Interprétation économique
+
+Dans notre étude, la variable cible est le logarithme du prix immobilier.
+Un RMSE test d’environ 0.28 correspond approximativement à une erreur multiplicative de l’ordre de :
+
+```{r}
+exp(lasso_rmse_test) - 1
+```
+
+Autrement dit, le modèle commet en moyenne une erreur d’environ ±30–32 % sur le prix des biens.
+
+Dans un marché immobilier caractérisé par :
+
+- une forte hétérogénéité des biens,
+- des effets de localisation très spécifiques,
+- des caractéristiques qualitatives imparfaitement observées,
+
+une telle performance prédictive reste économiquement cohérente.
+
+Le fait que les méthodes pénalisées améliorent la prédiction suggère que :
+
+- certaines variables apportent une information redondante ;
+- la stabilisation des coefficients améliore la généralisation ;
+- la structure du marché étudié est complexe mais exploitable par des méthodes de régularisation adaptées.
+
+# 12. Conclusion générale
+
+# 12.1. Rappel de l’objectif
+
+L’objectif de ce projet était de comparer différentes méthodes de régression dans un contexte caractérisé par :
+
+- un nombre élevé de variables explicatives,
+- une multicolinéarité structurelle,
+- des variables qualitatives générant de nombreuses dummies,
+- un objectif principalement prédictif.
+
+Les méthodes étudiées étaient :
+- MCO (modèle de référence),
+- PCR,
+- PLS,
+- Ridge,
+- Lasso.
+
+## 12.2. Enseignements méthodologiques
+
+Plusieurs résultats structurants émergent.
+
+Premièrement, le MCO, bien qu’interprétable économiquement, souffre d’une instabilité liée à la multicolinéarité et à la dimension.
+
+Deuxièmement, la PCR permet de corriger la colinéarité mais n’exploite pas directement l’information pertinente pour la variable cible. Elle améliore la stabilité, mais reste sous-optimale en prédiction.
+
+Troisièmement, la PLS montre qu’une réduction de dimension supervisée est plus efficace : l’information prédictive du log-prix est concentrée dans un nombre restreint de directions latentes.
+Enfin, les méthodes pénalisées (Ridge et surtout Lasso) offrent la meilleure performance hors-échantillon. 
+
+Elles permettent :
+- de contrôler explicitement la complexité,
+- de réduire la variance,
+- et, dans le cas du Lasso, de sélectionner automatiquement les variables pertinentes.
+
+## 12.3. Interprétation structurelle du marché étudié
+
+Les résultats suggèrent que :
+
+- Le prix immobilier dépend d’un ensemble large de caractéristiques corrélées (surface, qualité, localisation).
+- L’information prédictive est diffuse mais partiellement redondante.
+- La stabilisation des coefficients est plus efficace qu’une simple projection non supervisée.
+
+Le fait que le Lasso soit légèrement supérieur indique qu’une partie des variables (notamment certaines dummies ou variables secondaires) n’apporte pas d’information prédictive substantielle.
+
+## 12.4. Contribution du projet
+
+Ce travail met en évidence l’importance :
+
+- d’un protocole rigoureux (séparation train/test),
+- d’une validation croisée pour le tuning,
+- d’une comparaison hors-échantillon,
+- d’une lecture biais–variance pour interpréter les résultats.
+
+Il montre également que, dans un contexte immobilier, les méthodes de régularisation constituent des outils particulièrement adaptés pour concilier richesse des variables explicatives et capacité de généralisation.
+

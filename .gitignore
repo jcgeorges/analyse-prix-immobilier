@@ -1,0 +1,13 @@
+.Rhistory
+.RData
+.Rproj.user/
+.Ruserdata
+.Renviron
+*.Rcheck/
+*_cache/
+*_files/
+.Rproj.user
+.DS_Store
+~$*
+# Dossier de résultats locaux optionnels
+outputs/
